@@ -7,6 +7,7 @@ import numpy as np
 import xarray as xr
 import pandas as pd
 from contextlib import ExitStack
+from pathlib import Path
 
 import anemoi.datasets
 
@@ -301,18 +302,15 @@ def open_anemoi_inference_dataset(
     
     assert model_type in ("nested", "nested-lam", "nested-cutout", "nested-global", "global")
 
-    path_str = str(path).rstrip("/\\")
-    suffix = path_str.lower().rsplit(".", 1)[-1] if "." in path_str.rsplit("/", 1)[-1] else ""
-    if suffix in ("grib", "grib1", "grib2", "grb", "grb1", "grb2"):
+    suffix = Path(str(path).rstrip("/\\")).suffix.lower()
+    if suffix in (".grib", ".grib2", ".grb", ".grb2"):
         fmt = "grib"
-    elif suffix == "zarr":
+    elif suffix == ".zarr":
         fmt = "zarr"
-    elif suffix in ("nc", "nc4", "netcdf", "cdf"):
+    elif suffix in (".nc", ".nc4"):
         fmt = "netcdf"
     else:
-        raise ValueError(
-            f"Cannot infer format of {path}; expected a netcdf (.nc), zarr (.zarr), or grib (.grib/.grib2/.grb) input"
-        )
+        raise ValueError(f"Unsupported file format: {path}")
 
     if fmt == "grib":
         if "nested" in model_type:
@@ -417,8 +415,6 @@ def open_anemoi_grib_dataset(
 
     if model_type not in ("global", "lam"):
         raise ValueError("GRIB model_type must be 'global' or 'lam'")
-    if trim_edge is not None and model_type == "lam" and lcc_info is None:
-        raise ValueError("lcc_info is required when trimming a LAM GRIB dataset")
 
     options = {"indexpath": "", **(backend_kwargs or {}), "errors": "raise"}
     groups = cfgrib.open_datasets(path, chunks="auto", backend_kwargs=options)
@@ -465,7 +461,7 @@ def open_anemoi_grib_dataset(
                 group = group.rename({"number": "member"})
             datasets.append(group)
 
-        xds = xr.merge(datasets, compat="no_conflicts", join="outer")
+        xds = xr.merge(datasets, compat="no_conflicts")
         xds = subsample(xds, levels, vars_of_interest, member=member)
         if "values" in xds.dims:
             xds = xds.rename({"values": "cell"})

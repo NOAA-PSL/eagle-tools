@@ -1,6 +1,5 @@
 # eagle-tools
 
-Tools for processing and evaluating anemoi based EAGLE ML models
 
 ## ⚠️  Disclaimer ⚠️
 
@@ -17,6 +16,7 @@ flash-attention, see
 
 ### Install as a user
 
+The package requires Python >= 3.10.
 Since some dependencies are only available on conda, it's recommended to create
 a conda environment for all dependencies.
 Note that this package is not (yet) available on conda, but it can still be
@@ -48,8 +48,8 @@ since this may be necessary to hook up to prebuilt MPI distributions on differen
 It is sometimes necessary to install anemoi, ufs2arco, and eagle-tools repos so
 that they are modifiable.
 This requires a slightly different path than the one outlined above.
-The following are steps that worked on Perlmutter on Dec 9, 2025.
-Unfortunately some packages (e.g. flash-attn, torch) through different errors
+The following steps worked on Perlmutter on Dec 9, 2025.
+Unfortunately, some packages (e.g., flash-attn, torch) throw different errors
 based on how the machine is configured, so your mileage may vary.
 
 Note that here we set the environment `repo_path`, which assumes that all
@@ -82,7 +82,22 @@ pip install "mlflow-skinny<3.0"
 
 ## Usage
 
-This provides the following functionality.
+This repository provides the following functionality.
+
+| Command | Description |
+| --- | --- |
+| `inference` | Run anemoi-inference over initial conditions |
+| `postprocess` | Run postprocessing |
+| `metrics` | Averaged RMSE and MAE |
+| `spatial` | Spatial distribution of RMSE and MAE |
+| `spatial-forecast` | Spatial error metrics between two forecasts |
+| `spectra` | Power spectra |
+| `figures`, `movies` | Visualize predictions and targets |
+| `obs-metrics` | Verify forecasts against observations |
+| `prewxvx`, `postwxvx` | Prepare forecasts for wxvx, then gather wxvx stats |
+| `performance-heatmap`, `performance-violin` | Compare model performance |
+| `amlsync` | Sync offline MLflow logs to Azure ML |
+
 Note that each command uses a configuration yaml, and documentation of the yaml
 contents can be found by running `eagle-tools <command> --help`.
 For example, one can run `eagle-tools inference --help` to get documentation.
@@ -95,6 +110,15 @@ over many initial conditions
 
 ```
 eagle-tools inference config.yaml
+```
+
+### Postprocess
+
+Run postprocessing on forecast output. 
+E.g., regrid, mask values, flatten 2D grid to 1D array, reshape 1D array to 2D grid
+
+```
+eagle-tools postprocess config.yaml
 ```
 
 ### Averaged Error Metrics
@@ -115,12 +139,44 @@ By default, these are averaged over all initial conditions used.
 eagle-tools spatial config.yaml
 ```
 
+### Spatial Error Between Two Forecasts
+
+Compute spatial error metrics between two forecasts, rather than between a
+forecast and targets.
+
+```
+eagle-tools spatial-forecast config.yaml
+```
+
 ### Power Spectra
 
-Compute the power spectrum, averaged of initial conditions.
+Compute the power spectrum, averaged over initial conditions.
 
 ```
 eagle-tools spectra config.yaml
+```
+
+### Verify Against Observations
+
+```
+eagle-tools obs-metrics config.yaml
+```
+
+### wxvx Verification
+
+Postprocess forecast files for wxvx, and later gather the wxvx statistics.
+
+```
+eagle-tools prewxvx config.yaml
+eagle-tools postwxvx config.yaml
+```
+
+### Sync MLflow Logs to Azure ML
+
+Sync offline MLflow logs to Azure Machine Learning.
+
+```
+eagle-tools amlsync --offline_path PATH --local_id ID --remote_name NAME
 ```
 
 
@@ -138,7 +194,7 @@ eagle-tools movies config.yaml
 
 ### Compare Model Performance
 
-Create only two scorecard-style model performance plot types from metric
+Create two scorecard-style model performance plot types from metric
 NetCDF files: regional improvement heatmaps and all-response violin plots.
 
 ```

@@ -38,6 +38,13 @@ def create_anemoi_config(
 
     lead_time = main_config.get("lead_time")
     dataset = main_config["input_dataset_kwargs"]
+    if isinstance(dataset, dict) and "cutout" in dataset and main_config.get("n_members", 1) > 1:
+        # a single-entry LAM ensemble is repeated once per global member
+        dataset = {**dataset, "cutout": [
+            {**c, "ensemble": c["ensemble"] * main_config.get("n_members", 1)}
+            if isinstance(c, dict) and len(c.get("ensemble", [])) == 1 else c
+            for c in dataset["cutout"]
+        ]}
     if member is not None:
         # select 0-based ensemble member (works for a global path/dict or a nested cutout spec)
         dataset = {**(dataset if isinstance(dataset, dict) else {"dataset": dataset}), "member": member}

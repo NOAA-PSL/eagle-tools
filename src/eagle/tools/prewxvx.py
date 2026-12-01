@@ -37,7 +37,7 @@ def main(config):
     model_type = config["model_type"]
     from_anemoi = config.get("from_anemoi", True)
     lead_time = config["lead_time"]
-    format = config.get("format", None)
+    format = config.get("format", "netcdf")
 
     per_timestep = config.get("per_timestep", False)
     per_variable = config.get("per_variable", False)

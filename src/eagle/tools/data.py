@@ -301,7 +301,7 @@ def open_anemoi_inference_dataset(
         xr.Dataset: The inference dataset.
     """
     
-    assert model_type in ("nested", "nested-lam", "nested-cutout", "nested-global", "global")
+    assert model_type in ("nested", "nested-lam", "nested-cutout", "nested-global", "global", "lam")
 
     suffix = Path(str(path).rstrip("/\\")).suffix.lower()
     if suffix in (".grib", ".grib2", ".grb", ".grb2"):

@@ -57,7 +57,7 @@ def create_anemoi_config(
         config["patch_metadata"] = patch_metadata
     
     # Set the output format(s); i.e., netcdf, zarr, grib
-    output_format = main_config['output_format']
+    output_format = main_config.get("output_format", "netcdf")
     if output_format == "tee":
         formats = main_config["tee"]
     else:
@@ -99,7 +99,7 @@ def create_anemoi_config(
             output_path_list[f].update(grib_template)
     
     if output_format == "tee":
-        output_path_list = {"tee": [{key: value} for key, value in output_paths.items()]}
+        output_path_list = {"tee": [{key: value} for key, value in output_path_list.items()]}
 
     if main_config.get("extract_lam", False):
         config["output"] = {

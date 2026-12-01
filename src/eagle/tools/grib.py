@@ -229,10 +229,14 @@ def open_anemoi_grib_dataset(
             ]
             group = group.drop_vars(scalar_coords)
             if "number" in group.coords:
+                if group["number"].ndim == 0:
+                     group = group.expand_dims("number")
                 group = group.rename({"number": "member"})
             datasets.append(group)
 
         xds = xr.merge(datasets, compat="no_conflicts")
+        from eagle.tools.data import rename, subsample, trim_xarray_edge
+
         xds = subsample(xds, levels, vars_of_interest, member=member)
         if "values" in xds.dims:
             xds = xds.rename({"values": "cell"})

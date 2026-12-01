@@ -1,22 +1,13 @@
-import os
 import logging
-import glob
-from contextlib import ExitStack
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import xarray as xr
-
-from ufs2arco.transforms.horizontal_regrid import horizontal_regrid
 
 from eagle.tools.data import open_anemoi_inference_dataset, open_forecast_zarr_dataset
 from eagle.tools.nested import prepare_regrid_target_mask
+from eagle.tools.grib import write_grib
 
 logger = logging.getLogger("eagle.tools")
-import cfgrib
-import xarray.backends.api as backends_api
-from grib import write_grib
 
 FORMAT_EXTENSIONS = {
     "netcdf": "nc",
@@ -49,12 +40,7 @@ def main(config):
     format = config.get("format", None)
 
     per_timestep = config.get("per_timestep", False)
-    timestep_take_subset = config.get("timestep_subset", {}).get("take_subset", False)
-    timestep_subset_list = config.get("timestep_subset", {}).get("subset_list", list())
-
     per_variable = config.get("per_variable", False)
-    variable_take_subset = config.get("variable_subset", {}).get("take_subset", False)
-    variable_subset_list = config.get("variable_subset", {}).get("subset_list", list())
 
     open_kwargs = {
         "load": True,
@@ -106,14 +92,14 @@ def main(config):
                 lam_index=config.get("lam_index", None),
                 horizontal_regrid_kwargs=config.get("forecast_regrid_kwargs", None),
                 **open_kwargs,
-            )
+                )
         else:
             xds = open_forecast_zarr_dataset(
                 config["forecast_path"],
                 t0=t0,
                 trim_edge=config.get("trim_forecast_edge", None),
                 **open_kwargs,
-            )
+                )
         
         xds.attrs = {}
         if "lam" in model_type and config.get("rename_curvilinear_coords_to_latlon", True):
@@ -156,30 +142,6 @@ def main(config):
 
         # Sort the data variables
         xds = xds[sorted(xds.data_vars)]
-
-        # clip dataset to user provided timestep subset
-        if timestep_take_subset:
-            timestep_subset_list = pd.to_datetime(timestep_subset_list)
-
-            available_times = xds.time.to_index().intersection(timestep_subset_list)
-
-            logger.info(f"Clipping output data to timestep(s): {available_times.strftime("%Y-%m-%d %H:%M").tolist()}")
-            xds = xds.sel(time=available_times)
-
-            timesteps_not_found = timestep_subset_list.difference(xds.time.to_index())
-            if not timesteps_not_found.empty:
-                logger.warning(f"The following timestep(s) provided in config yaml not found in dataset: {timesteps_not_found.strftime("%Y-%m-%d %H:%M").tolist()}")
-
-        # clip dataset to user provided variable subset
-        if variable_take_subset:
-            available_vars = [v for v in variable_subset_list if v in xds.data_vars]
-
-            logger.info(f"Clipping output data to variable(s): {available_vars}")
-            xds = xds[available_vars]
-
-            variables_not_found = [v for v in variable_subset_list if v not in xds.data_vars]
-            if len(variables_not_found) != 0 :
-                logger.warning(f"The following variable(s) provided in config yaml not found in dataset: {variables_not_found}")
 
         # Save data to one file per timestep and per variable
         if (per_timestep and per_variable):

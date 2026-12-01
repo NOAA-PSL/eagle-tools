@@ -1,20 +1,14 @@
-import logging
 import os
+import logging
+import torch
 
 import numpy as np
 import pandas as pd
-from psutil import users
-import yaml
 
 from anemoi.inference.config.run import RunConfiguration
 from anemoi.inference.runners import create_runner
 
-import importlib.resources
-
 logger = logging.getLogger("eagle.tools")
-
-from importlib.metadata import version
-from packaging.version import Version
 
 FORMAT_EXTENSIONS = {
     "netcdf": "nc",
@@ -61,7 +55,6 @@ def create_anemoi_config(
     patch_metadata = main_config.get("patch_metadata", None)
     if patch_metadata is not None:
         config["patch_metadata"] = patch_metadata
-
     
     # Set the output format(s); i.e., netcdf, zarr, grib
     output_format = main_config['output_format']
@@ -72,14 +65,12 @@ def create_anemoi_config(
 
     variables_select = main_config.get("vars_of_interest", None)
     variables_drop = main_config.get("vars_to_drop", None)
-    output_options = main_config.get("output_options", None)
+    grib_template = main_config.get("grib_template", None)
 
-    
-    
     if variables_select is not None and variables_drop is not None:
         raise ValueError("Cannot specify both 'vars_of_interest' and 'vars_to_drop' in the config.") 
 
-    output_paths = {}
+    output_path_list = {}
     for f in formats:
         # Set the output file extension; i.e., netcdf:nc, zarr:zarr, grib:grib
         ext = FORMAT_EXTENSIONS[f] 
@@ -89,39 +80,36 @@ def create_anemoi_config(
         if main_config.get("extract_lam", False):
             fname = fname.replace(f".{ext}", f"lam.{ext}")
 
-        if ext == "zarr":
+        if f == "zarr":
             path_var = "store"
         else:
             path_var = "path"
 
-        output_paths[f] = {path_var: fname}
+        output_path_list[f] = {path_var: fname}
 
         if variables_select is not None:
-                output_paths[f].update({"variables": {
+                output_path_list[f].update({"variables": {
                                 "select": list(variables_select)
                                 }})
         if variables_drop is not None:
-                output_paths[f].update({"variables": {
+                output_path_list[f].update({"variables": {
                                 "drop": list(variables_drop)
                                 }})
-        if output_options is not None:
-            output_paths[f].update(output_options)
+        if (grib_template is not None) and (f == "grib"):
+            output_path_list[f].update(grib_template)
     
     if output_format == "tee":
-        output_paths = {"tee": [{key: value} for key, value in output_paths.items()]}
+        output_path_list = {"tee": [{key: value} for key, value in output_paths.items()]}
 
     if main_config.get("extract_lam", False):
         config["output"] = {
             "extract_lam": {
-                "output": output_paths
+                "output": output_path_list
             },
         }
     else:
-        config["output"] = output_paths
-
-    
+        config["output"] = output_path_list
     return config, fname
-
 
 def _load_model_once(main_config: dict):
     """Load the ML model once by creating a temporary runner.
@@ -145,7 +133,6 @@ def _load_model_once(main_config: dict):
     model = runner.model
     return model
 
-
 def _seed_rank(topo, config):
     """Set a deterministic, per-rank torch RNG seed for ensemble diversity.
 
@@ -157,10 +144,6 @@ def _seed_rank(topo, config):
     to PyTorch's default random seed, which is still per-process unique but
     not reproducible).
     """
-    import os
-
-    import torch
-
     base_seed = None
     for env_var in ("ANEMOI_BASE_SEED", "SLURM_JOB_ID"):
         if env_var in os.environ:
@@ -183,7 +166,6 @@ def _seed_rank(topo, config):
     rank_seed = base_seed * (topo.rank + 1)
     torch.manual_seed(rank_seed)
     logger.info(f"Seeded rank {topo.rank} with torch seed {rank_seed} (base_seed={base_seed})")
-
 
 def run_forecast(
     init_date: pd.Timestamp,
@@ -215,7 +197,6 @@ def run_forecast(
         
         runner.execute()
     return
-
 
 def main(config):
     """Runs Anemoi inference pipeline over many initialization dates.

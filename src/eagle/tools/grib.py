@@ -1,5 +1,6 @@
 import logging
 import xarray as xr
+import numpy as np
 import pandas as pd
 from contextlib import ExitStack
 from typing import Sequence

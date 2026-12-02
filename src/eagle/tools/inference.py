@@ -38,7 +38,9 @@ def create_anemoi_config(
         output_path (str): path for saving files. Default=OUTPUT_PATH.
 
     Returns:
-        dict -- config for anemoi-inference.
+        tuple[dict, list[str]]
+            config (dict): config for anemoi-inference
+            output_path_list (list[str]): list of output file paths for each format specified in the config
     """
     date_str = init_date.strftime("%Y-%m-%dT%H")
 
@@ -70,7 +72,8 @@ def create_anemoi_config(
     if variables_select is not None and variables_drop is not None:
         raise ValueError("Cannot specify both 'vars_of_interest' and 'vars_to_drop' in the config.") 
 
-    output_path_list = {}
+    output_config_dict = {}
+    output_path_list = []
     for f in formats:
         # Set the output file extension; i.e., netcdf:nc, zarr:zarr, grib:grib
         ext = FORMAT_EXTENSIONS[f] 
@@ -86,27 +89,28 @@ def create_anemoi_config(
         else:
             path_var = "path"
 
-        output_path_list[f] = {path_var: fname}
+        output_config_dict[f] = {path_var: fname}
+        output_path_list.append(fname)
 
         if variables_select is not None:
-                output_path_list[f].update({"variables": {"select": list(variables_select)}})
+                output_config_dict[f].update({"variables": {"select": list(variables_select)}})
         if variables_drop is not None:
-                output_path_list[f].update({"variables": {"drop": list(variables_drop)}})
+                output_config_dict[f].update({"variables": {"drop": list(variables_drop)}})
         if (grib_template is not None) and (f == "grib"):
-            output_path_list[f].update(grib_template)
+            output_config_dict[f].update(grib_template)
     
     if output_format == "tee":
-        output_path_list = {"tee": [{key: value} for key, value in output_path_list.items()]}
+        output_config_dict = {"tee": [{key: value} for key, value in output_config_dict.items()]}
 
     if main_config.get("extract_lam", False):
         config["output"] = {
             "extract_lam": {
-                "output": output_path_list
+                "output": output_config_dict
             },
         }
     else:
-        config["output"] = output_path_list
-    return config, fname
+        config["output"] = output_config_dict
+    return config, output_path_list
 
 
 def _load_model_once(main_config: dict):
@@ -122,7 +126,7 @@ def _load_model_once(main_config: dict):
         torch.nn.Module: The loaded model.
     """
     dummy_date = pd.Timestamp(main_config["start_date"])
-    anemoi_config, output_filename = create_anemoi_config(init_date=dummy_date, main_config=main_config)
+    anemoi_config, _ = create_anemoi_config(init_date=dummy_date, main_config=main_config)
     # Use a non-file output for the preload runner to avoid registering the same NetCDF path twice when the forecast runner is created.
     # We preload like this to make inference faster if running inference over many dates by avoiding loading the model over and over.
     anemoi_config["output"] = "printer"
@@ -184,18 +188,29 @@ def run_forecast(
     Returns:
         None -- files saved out to output path.
     """
-    anemoi_config, output_filename = create_anemoi_config(
+    anemoi_config, output_path_list = create_anemoi_config(
         init_date=init_date,
         main_config=main_config,
         member=member,
     )
-    if main_config.get("overwrite_existing", False) or not os.path.isfile(output_filename):
-        run_config = RunConfiguration.load(anemoi_config)
-        runner = create_runner(run_config)
-        if preloaded_model is not None:
-            runner.__dict__["model"] = preloaded_model
-        
-        runner.execute()
+
+    overwrite = main_config.get("overwrite_existing", False)
+    existing = [p for p in output_path_list if os.path.exists(p)]
+
+    if existing and not overwrite:
+        if len(existing) == len(output_path_list):
+            logger.info(f"All outputs exist, skipping {init_date}: {existing}")
+            return
+        logger.warning(
+            f"Only some outputs exist for {init_date} ({existing}); rerunning. "
+            "Set overwrite_existing=True if the runner fails on existing paths."
+        )
+    run_config = RunConfiguration.load(anemoi_config)
+    runner = create_runner(run_config)
+    if preloaded_model is not None:
+        runner.__dict__["model"] = preloaded_model
+    
+    runner.execute()
     return
 
 

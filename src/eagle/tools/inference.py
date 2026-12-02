@@ -74,11 +74,12 @@ def create_anemoi_config(
     for f in formats:
         # Set the output file extension; i.e., netcdf:nc, zarr:zarr, grib:grib
         ext = FORMAT_EXTENSIONS[f] 
-        fname = f"{main_config['output_path']}/{date_str}.{lead_time}h.{ext}"
+        fname = f"{main_config['output_path']}/{date_str}.{lead_time}h"
         if member is not None:
-            fname = fname.replace(f".{ext}", f".member{member:03d}.{ext}")
+            fname = f"{fname}.member{member:03d}"
         if main_config.get("extract_lam", False):
-            fname = fname.replace(f".{ext}", f"lam.{ext}")
+            fname = f"{fname}.lam"
+        fname = f"{fname}.{ext}"
 
         if f == "zarr":
             path_var = "store"

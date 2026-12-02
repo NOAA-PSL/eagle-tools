@@ -5,7 +5,6 @@ import pandas as pd
 
 from eagle.tools.data import open_anemoi_inference_dataset, open_forecast_zarr_dataset
 from eagle.tools.nested import prepare_regrid_target_mask
-from eagle.tools.grib import write_grib
 
 logger = logging.getLogger("eagle.tools")
 
@@ -15,11 +14,15 @@ FORMAT_EXTENSIONS = {
     "zarr": "zarr",
 }
 
-def write(ds, path, ext):
-    """Write ``ds`` to ``path`` in the same format as the input (netcdf, zarr, or grib)."""
+def write(ds, path, ext, chunks=None):
+    """Write ``ds`` to ``path`` in the same format as input (netcdf, zarr, or grib)."""
+    if chunks is not None:
+        # Chunk each subset on its own so the layout matches the subset's actual dims
+        ds = ds.chunk({k: v for k, v in chunks.items() if k in ds.dims})
     if ext == "zarr":
         ds.to_zarr(path, mode="w")
     elif ext == "grib":
+        from eagle.tools.grib import write_grib
         write_grib(ds, path)
     else:
         ds.to_netcdf(path)
@@ -82,7 +85,7 @@ def main(config):
 
         ext = FORMAT_EXTENSIONS[format]
         path_in = f"{forecast_path}/{st0}.{lead_time}h.{ext}"
-        path_out = f"{output_path}/{model_type}.{st0}.{lead_time}h.{ext}"
+        path_out = f"{output_path}/{model_type}.{st0}.{lead_time}h"
         
         logger.info(f"Opening {path_in}")
         if from_anemoi:
@@ -143,31 +146,30 @@ def main(config):
         # Sort the data variables
         xds = xds[sorted(xds.data_vars)]
 
+        # Chunking
+        chunks = config.get("chunks", None)
         # Save data to one file per timestep and per variable
         if (per_timestep and per_variable):
             for timestep in xds.time.to_index():
                 for variable in xds.data_vars:
-                    sub_path_out = path_out.replace(f".{ext}", f".timestep_{timestep.strftime('%Y-%m-%dT%H')}.variable_{variable}.{ext}")
+                    sub_path_out = f"{path_out}.timestep_{timestep.strftime('%Y-%m-%dT%H')}.variable_{variable}.{ext}"
                     sub_xds = xds.sel(time=[timestep])[[variable]]
-                    write(sub_xds, sub_path_out,ext)
+                    write(sub_xds, sub_path_out,ext,chunks)
         # Save data to one file per timestep
-        elif (per_timestep and not per_variable):
+        elif per_timestep:
             for timestep in xds.time.to_index():
-                sub_path_out = path_out.replace(f".{ext}", f".timestep_{timestep.strftime('%Y-%m-%dT%H')}.{ext}")
+                sub_path_out = f"{path_out}.timestep_{timestep.strftime('%Y-%m-%dT%H')}.{ext}"
                 sub_xds = xds.sel(time=[timestep])
-                write(sub_xds, sub_path_out,ext)
+                write(sub_xds, sub_path_out,ext,chunks)
         # Save data to one file per variable
-        elif (per_variable and not per_timestep):
+        elif per_variable:
             for variable in xds.data_vars:
-                sub_path_out = path_out.replace(f".{ext}", f".variable_{variable}.{ext}")
+                sub_path_out = f"{path_out}.variable_{variable}.{ext}"
                 sub_xds = xds[[variable]]
-                write(sub_xds, sub_path_out,ext)
+                write(sub_xds, sub_path_out,ext,chunks)
         # Save all data to one file
         else:
-            # Chunking
-            chunks = config.get("chunks", None)
-            if chunks is not None:
-                xds = xds.chunk(chunks)
-            write(xds, path_out, ext)
+            path_out = f"{path_out}.{ext}"
+            write(xds, path_out, ext, chunks)
 
     logger.info(f"Done with prewxvx workflow")

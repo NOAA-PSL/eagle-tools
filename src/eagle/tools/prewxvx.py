@@ -1,19 +1,32 @@
-import os
 import logging
 
 import numpy as np
 import pandas as pd
-import xarray as xr
-
-import anemoi.datasets
-
-from ufs2arco.transforms.horizontal_regrid import horizontal_regrid
 
 from eagle.tools.data import open_anemoi_inference_dataset, open_forecast_zarr_dataset
 from eagle.tools.nested import prepare_regrid_target_mask
 
 logger = logging.getLogger("eagle.tools")
 
+FORMAT_EXTENSIONS = {
+    "netcdf": "nc",
+    "grib": "grib",
+    "zarr": "zarr",
+}
+
+def write(ds, path, ext, chunks=None):
+    """Write ``ds`` to ``path`` in the same format as input (netcdf, zarr, or grib)."""
+    if chunks is not None:
+        # Chunk each subset on its own so the layout matches the subset's actual dims
+        ds = ds.chunk({k: v for k, v in chunks.items() if k in ds.dims})
+    if ext == "zarr":
+        ds.to_zarr(path, mode="w")
+    elif ext == "grib":
+        from eagle.tools.grib import write_grib
+        write_grib(ds, path)
+    else:
+        ds.to_netcdf(path)
+    logger.info(f"Wrote to {path}")
 
 def main(config):
     if isinstance(config, str):
@@ -27,6 +40,10 @@ def main(config):
     model_type = config["model_type"]
     from_anemoi = config.get("from_anemoi", True)
     lead_time = config["lead_time"]
+    format = config.get("format", "netcdf")
+
+    per_timestep = config.get("per_timestep", False)
+    per_variable = config.get("per_variable", False)
 
     open_kwargs = {
         "load": True,
@@ -66,9 +83,10 @@ def main(config):
         st0 = t0.strftime("%Y-%m-%dT%H")
         logger.info(f"Processing {st0}")
 
-        path_in = f"{forecast_path}/{st0}.{lead_time}h.nc"
-        path_out = f"{output_path}/{model_type}.{st0}.{lead_time}h.nc"
-
+        ext = FORMAT_EXTENSIONS[format]
+        path_in = f"{forecast_path}/{st0}.{lead_time}h.{ext}"
+        path_out = f"{output_path}/{model_type}.{st0}.{lead_time}h"
+        
         logger.info(f"Opening {path_in}")
         if from_anemoi:
             xds = open_anemoi_inference_dataset(
@@ -130,8 +148,28 @@ def main(config):
 
         # Chunking
         chunks = config.get("chunks", None)
-        if chunks is not None:
-            xds = xds.chunk(chunks)
-        xds.to_netcdf(path_out)
-        logger.info(f"Wrote to {path_out}")
+        # Save data to one file per timestep and per variable
+        if (per_timestep and per_variable):
+            for timestep in xds.time.to_index():
+                for variable in xds.data_vars:
+                    sub_path_out = f"{path_out}.timestep_{timestep.strftime('%Y-%m-%dT%H')}.variable_{variable}.{ext}"
+                    sub_xds = xds.sel(time=[timestep])[[variable]]
+                    write(sub_xds, sub_path_out,ext,chunks)
+        # Save data to one file per timestep
+        elif per_timestep:
+            for timestep in xds.time.to_index():
+                sub_path_out = f"{path_out}.timestep_{timestep.strftime('%Y-%m-%dT%H')}.{ext}"
+                sub_xds = xds.sel(time=[timestep])
+                write(sub_xds, sub_path_out,ext,chunks)
+        # Save data to one file per variable
+        elif per_variable:
+            for variable in xds.data_vars:
+                sub_path_out = f"{path_out}.variable_{variable}.{ext}"
+                sub_xds = xds[[variable]]
+                write(sub_xds, sub_path_out,ext,chunks)
+        # Save all data to one file
+        else:
+            path_out = f"{path_out}.{ext}"
+            write(xds, path_out, ext, chunks)
+
     logger.info(f"Done with prewxvx workflow")

@@ -88,13 +88,9 @@ def create_anemoi_config(
         output_path_list[f] = {path_var: fname}
 
         if variables_select is not None:
-                output_path_list[f].update({"variables": {
-                                "select": list(variables_select)
-                                }})
+                output_path_list[f].update({"variables": {"select": list(variables_select)}})
         if variables_drop is not None:
-                output_path_list[f].update({"variables": {
-                                "drop": list(variables_drop)
-                                }})
+                output_path_list[f].update({"variables": {"drop": list(variables_drop)}})
         if (grib_template is not None) and (f == "grib"):
             output_path_list[f].update(grib_template)
     
@@ -110,6 +106,7 @@ def create_anemoi_config(
     else:
         config["output"] = output_path_list
     return config, fname
+
 
 def _load_model_once(main_config: dict):
     """Load the ML model once by creating a temporary runner.
@@ -132,6 +129,7 @@ def _load_model_once(main_config: dict):
     runner = create_runner(run_config)
     model = runner.model
     return model
+
 
 def _seed_rank(topo, config):
     """Set a deterministic, per-rank torch RNG seed for ensemble diversity.
@@ -167,6 +165,7 @@ def _seed_rank(topo, config):
     torch.manual_seed(rank_seed)
     logger.info(f"Seeded rank {topo.rank} with torch seed {rank_seed} (base_seed={base_seed})")
 
+
 def run_forecast(
     init_date: pd.Timestamp,
     main_config: dict,
@@ -197,6 +196,7 @@ def run_forecast(
         
         runner.execute()
     return
+
 
 def main(config):
     """Runs Anemoi inference pipeline over many initialization dates.

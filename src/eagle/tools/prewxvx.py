@@ -92,15 +92,15 @@ def main(config):
                 lam_index=config.get("lam_index", None),
                 horizontal_regrid_kwargs=config.get("forecast_regrid_kwargs", None),
                 **open_kwargs,
-                )
+            )
         else:
             xds = open_forecast_zarr_dataset(
                 config["forecast_path"],
                 t0=t0,
                 trim_edge=config.get("trim_forecast_edge", None),
                 **open_kwargs,
-                )
-        
+            )
+
         xds.attrs = {}
         if "lam" in model_type and config.get("rename_curvilinear_coords_to_latlon", True):
             for key in ["x", "y"]:

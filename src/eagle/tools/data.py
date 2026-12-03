@@ -7,6 +7,8 @@ import numpy as np
 import xarray as xr
 import pandas as pd
 
+from pathlib import Path
+
 import anemoi.datasets
 
 from ufs2arco.utils import expand_anemoi_dataset, convert_anemoi_inference_dataset
@@ -14,6 +16,7 @@ from ufs2arco.utils import expand_anemoi_dataset, convert_anemoi_inference_datas
 from eagle.tools.nested import regrid_nested_to_latlon
 from eagle.tools.reshape import flatten_to_cell
 from eagle.tools.reshape import reshape_cell_dim
+from eagle.tools.grib import open_anemoi_grib_dataset
 
 logger = logging.getLogger("eagle.tools")
 
@@ -274,7 +277,9 @@ def open_anemoi_inference_dataset(
         When ``model_type = "nested-global"``, the dataset is regridded to a common global resolution.
 
     Args:
-        path (str): Path to the dataset.
+        path (str): Path to the dataset. Format is inferred from the extension:
+            netcdf (``.nc``), zarr (``.zarr``), or GRIB (``.grib``, ``.grib2``, ``.grb``).
+            GRIB inputs are handled by ``open_anemoi_grib_dataset`` (``model_type`` must be "global" or "lam").
         model_type (str): "nested-lam", "nested-global", or "global".
         lam_index (int, optional): Index for LAM selection in nested models.
         levels (Sequence[float | int], optional): Vertical levels to select.
@@ -295,10 +300,39 @@ def open_anemoi_inference_dataset(
     Returns:
         xr.Dataset: The inference dataset.
     """
+    
+    assert model_type in ("nested", "nested-lam", "nested-cutout", "nested-global", "global", "lam")
 
-    assert model_type in ("nested", "nested-lam", "nested-cutout", "nested-global", "global")
+    suffix = Path(str(path).rstrip("/\\")).suffix.lower()
+    if suffix in (".grib", ".grib2", ".grb", ".grb2"):
+        fmt = "grib"
+    elif suffix == ".zarr":
+        fmt = "zarr"
+    elif suffix in (".nc", ".nc4"):
+        fmt = "netcdf"
+    else:
+        raise ValueError(f"Unsupported file format: {path}")
 
-    ids = xr.open_dataset(path, chunks="auto")
+    if fmt == "grib":
+        if "nested" in model_type:
+            raise NotImplementedError("GRIB inputs do not support nested model types")
+        return open_anemoi_grib_dataset(
+            path,
+            model_type=model_type,
+            levels=levels,
+            vars_of_interest=vars_of_interest,
+            trim_edge=trim_edge,
+            rename_to_longnames=rename_to_longnames,
+            load=load,
+            reshape_cell_to_2d=reshape_cell_to_2d,
+            member=member,
+            lcc_info=lcc_info,
+        )
+
+    if fmt == "zarr":
+        ids = xr.open_zarr(path, chunks="auto")
+    else:
+        ids = xr.open_dataset(path, chunks="auto")
     xds = convert_anemoi_inference_dataset(ids)
     # TODO: add this next line to ufs2arco, if keeping the convert function in that repo
     xds["cell"] = xr.DataArray(
@@ -479,6 +513,15 @@ def _wind_speed(u: xr.DataArray, v: xr.DataArray, long_name: str) -> xr.DataArra
         },
     )
 
+def _unrecognized_wind_components(speed_name: str, u_names: Sequence[str]) -> KeyError:
+    """
+    Error for when none of the known U component names for a wind speed are in the dataset.
+    """
+    return KeyError(
+        f"eagle.tools.data.calc_wind_speed: could not compute '{speed_name}', since none of the "
+        f"recognized U wind component names {list(u_names)} are in the dataset"
+    )
+
 def calc_wind_speed(xds: xr.Dataset, vars_of_interest: Sequence[str]) -> xr.Dataset:
     """
     Calculates and adds wind speed variables (10m, 80m, 100m, or bulk) if requested.
@@ -501,6 +544,8 @@ def calc_wind_speed(xds: xr.Dataset, vars_of_interest: Sequence[str]) -> xr.Data
         elif "10m_u_component_of_wind" in xds:
             u = xds["10m_u_component_of_wind"]
             v = xds["10m_v_component_of_wind"]
+        else:
+            raise _unrecognized_wind_components("10m_wind_speed", ["ugrd10m", "u10", "10m_u_component_of_wind"])
         xds["10m_wind_speed"] = _wind_speed(u, v, "10m Wind Speed")
 
     if "80m_wind_speed" in vars_of_interest:
@@ -513,6 +558,8 @@ def calc_wind_speed(xds: xr.Dataset, vars_of_interest: Sequence[str]) -> xr.Data
         elif "80m_u_component_of_wind" in xds:
             u = xds["80m_u_component_of_wind"]
             v = xds["80m_v_component_of_wind"]
+        else:
+            raise _unrecognized_wind_components("80m_wind_speed", ["ugrd80m", "u80", "80m_u_component_of_wind"])
         xds["80m_wind_speed"] = _wind_speed(u, v, "80m Wind Speed")
 
     if "100m_wind_speed" in vars_of_interest:
@@ -525,6 +572,8 @@ def calc_wind_speed(xds: xr.Dataset, vars_of_interest: Sequence[str]) -> xr.Data
         elif "100m_u_component_of_wind" in xds:
             u = xds["100m_u_component_of_wind"]
             v = xds["100m_v_component_of_wind"]
+        else:
+            raise _unrecognized_wind_components("100m_wind_speed", ["ugrd100m", "u100", "100m_u_component_of_wind"])
         xds["100m_wind_speed"] = _wind_speed(u, v, "100m Wind Speed")
 
     if "wind_speed" in vars_of_interest:
@@ -537,6 +586,8 @@ def calc_wind_speed(xds: xr.Dataset, vars_of_interest: Sequence[str]) -> xr.Data
         elif "u_component_of_wind" in xds:
             u = xds["u_component_of_wind"]
             v = xds["v_component_of_wind"]
+        else:
+            raise _unrecognized_wind_components("wind_speed", ["ugrd", "u", "u_component_of_wind"])
         xds["wind_speed"] = _wind_speed(u, v, "Wind Speed")
     return xds
 

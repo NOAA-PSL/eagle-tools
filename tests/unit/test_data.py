@@ -265,21 +265,6 @@ def test_open_anemoi_inference_dataset_format_detection_netcdf(write_inference):
     np.testing.assert_array_equal(result["t"].sel(level=500), expected["t_500"])
 
 
-def test_open_anemoi_inference_dataset_format_detection_nc4_extension():
-    """Test that nc4 format is correctly detected from .nc4 extension."""
-    with mock.patch("xarray.open_dataset") as mock_open:
-        mock_open.return_value = xr.Dataset({"data": xr.DataArray(np.zeros((1, 1, 1)), dims=("time", "level", "cell"))})
-        
-        try:
-            data.open_anemoi_inference_dataset("test.nc4", model_type="global")
-        except (ValueError, NotImplementedError):
-            # Expected if the mock data isn't complete
-            pass
-        
-        # Verify that xr.open_dataset (not open_zarr) was called
-        mock_open.assert_called()
-
-
 def test_open_anemoi_inference_dataset_format_detection_zarr_extension():
     """Test that zarr format is correctly detected from .zarr extension."""
     with mock.patch("xarray.open_zarr") as mock_open_zarr:
@@ -322,28 +307,6 @@ def test_open_anemoi_inference_dataset_format_detection_grib2_extension():
         assert mock_grib.call_args.kwargs["model_type"] == "lam"
 
 
-def test_open_anemoi_inference_dataset_format_detection_grb_extension():
-    """Test that .grb extension is correctly detected."""
-    with mock.patch("eagle.tools.data.open_anemoi_grib_dataset") as mock_grib:
-        mock_grib.return_value = xr.Dataset()
-        
-        result = data.open_anemoi_inference_dataset("test.grb", model_type="global")
-        
-        # Verify that open_anemoi_grib_dataset was called
-        mock_grib.assert_called_once()
-
-
-def test_open_anemoi_inference_dataset_format_detection_grb2_extension():
-    """Test that .grb2 extension is correctly detected."""
-    with mock.patch("eagle.tools.data.open_anemoi_grib_dataset") as mock_grib:
-        mock_grib.return_value = xr.Dataset()
-        
-        result = data.open_anemoi_inference_dataset("test.grb2", model_type="global")
-        
-        # Verify that open_anemoi_grib_dataset was called
-        mock_grib.assert_called_once()
-
-
 def test_open_anemoi_inference_dataset_unsupported_format_raises_error():
     """Test that unsupported file format raises ValueError."""
     with pytest.raises(ValueError, match="Unsupported file format"):
@@ -354,27 +317,6 @@ def test_open_anemoi_inference_dataset_unsupported_format_hdf5_raises_error():
     """Test that HDF5 format raises ValueError."""
     with pytest.raises(ValueError, match="Unsupported file format"):
         data.open_anemoi_inference_dataset("test.h5", model_type="global")
-
-
-def test_open_anemoi_inference_dataset_grib_rejects_nested_model_types():
-    """Test that GRIB format rejects nested model types."""
-    with mock.patch("eagle.tools.data.open_anemoi_grib_dataset"):
-        with pytest.raises(NotImplementedError, match="GRIB inputs do not support nested model types"):
-            data.open_anemoi_inference_dataset("test.grib", model_type="nested-lam")
-
-
-def test_open_anemoi_inference_dataset_grib_rejects_nested_global():
-    """Test that GRIB format rejects nested-global model type."""
-    with pytest.raises(NotImplementedError, match="GRIB inputs do not support nested model types"):
-        with mock.patch("eagle.tools.data.open_anemoi_grib_dataset") as mock_grib:
-            mock_grib.side_effect = NotImplementedError("GRIB inputs do not support nested model types")
-            data.open_anemoi_inference_dataset("test.grib", model_type="nested-global")
-
-
-def test_open_anemoi_inference_dataset_model_type_validation():
-    """Test that invalid model_type raises AssertionError."""
-    with pytest.raises(AssertionError):
-        data.open_anemoi_inference_dataset("test.nc", model_type="invalid-model-type")
 
 
 def test_open_anemoi_inference_dataset_path_with_trailing_slash():

@@ -182,7 +182,7 @@ class TestGetNestedPlotBox:
 # --- prepare_regrid_target_mask ---
 
 
-class TestPrepareRegrindTargetMask:
+class TestPrepareRegridTargetMask:
     """Tests for prepare_regrid_target_mask function."""
 
     def test_prepare_regrid_target_mask_finds_existing_mask(self, tmp_path):
@@ -231,7 +231,7 @@ class TestPrepareRegrindTargetMask:
 # --- regrid_nested_to_latlon ---
 
 
-class TestRegrindNestedToLatlon:
+class TestRegridNestedToLatlon:
     """Tests for regrid_nested_to_latlon function."""
 
     def test_regrid_nested_to_latlon_validates_regridder_kwargs(self):

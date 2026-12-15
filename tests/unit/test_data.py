@@ -266,7 +266,7 @@ def test_open_anemoi_inference_dataset_format_detection_netcdf(write_inference):
 
 
 @pytest.mark.parametrize("path", ["test.zarr", "test.zarr/"])
-def test_open_anemoi_inference_dataset_format_detection_zarr_extension(path):
+def test_open_anemoi_inference_dataset_format_detection_zarr(path):
     """Test that zarr format is correctly detected from .zarr extension."""
     mock_dataset = xr.Dataset()
     with (

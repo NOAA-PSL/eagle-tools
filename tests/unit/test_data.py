@@ -265,46 +265,39 @@ def test_open_anemoi_inference_dataset_format_detection_netcdf(write_inference):
     np.testing.assert_array_equal(result["t"].sel(level=500), expected["t_500"])
 
 
-def test_open_anemoi_inference_dataset_format_detection_zarr_extension():
+@pytest.mark.parametrize("path", ["test.zarr", "test.zarr/"])
+def test_open_anemoi_inference_dataset_format_detection_zarr_extension(path):
     """Test that zarr format is correctly detected from .zarr extension."""
-    with mock.patch("xarray.open_zarr") as mock_open_zarr:
-        with mock.patch("xarray.open_dataset") as mock_open:
-            mock_dataset = xr.Dataset({"data": xr.DataArray(np.zeros((1, 1, 1)), dims=("time", "level", "cell"))})
-            mock_open_zarr.return_value = mock_dataset
-            
-            try:
-                data.open_anemoi_inference_dataset("test.zarr", model_type="global")
-            except (ValueError, NotImplementedError):
-                # Expected if the mock data isn't complete
-                pass
-            
-            # Verify that xr.open_zarr was called
-            mock_open_zarr.assert_called_once()
-            mock_open.assert_not_called()
+    mock_dataset = xr.Dataset()
+    with (
+        mock.patch("xarray.open_zarr", return_value=mock_dataset) as mock_open_zarr,
+        mock.patch("xarray.open_dataset") as mock_open_dataset,
+        mock.patch.object(data, "convert_anemoi_inference_dataset", return_value=make_cell_ds()) as convert,
+    ):
+        result = data.open_anemoi_inference_dataset(path, model_type="global")
+
+    mock_open_zarr.assert_called_once_with(path, chunks="auto")
+    mock_open_dataset.assert_not_called()
+    convert.assert_called_once_with(mock_dataset)
+    assert set(result) == {"t2m"}
 
 
-def test_open_anemoi_inference_dataset_format_detection_grib():
-    """Test that GRIB format is correctly detected from .grib extension."""
-    with mock.patch("eagle.tools.data.open_anemoi_grib_dataset") as mock_grib:
-        mock_grib.return_value = xr.Dataset()
-        
-        result = data.open_anemoi_inference_dataset("test.grib", model_type="global")
-        
-        # Verify that open_anemoi_grib_dataset was called
-        mock_grib.assert_called_once()
-        assert mock_grib.call_args.kwargs["model_type"] == "global"
+@pytest.mark.parametrize(
+    ("path", "model_type"),
+    [("test.grib", "global"), ("test.grib2", "lam")],
+)
+def test_open_anemoi_inference_dataset_format_detection_grib(path, model_type):
+    """Test that GRIB formats are correctly detected from their extensions."""
+    mock_dataset = xr.Dataset()
+    with mock.patch(
+        "eagle.tools.data.open_anemoi_grib_dataset", return_value=mock_dataset
+    ) as mock_grib:
+        result = data.open_anemoi_inference_dataset(path, model_type=model_type)
 
-
-def test_open_anemoi_inference_dataset_format_detection_grib2_extension():
-    """Test that .grib2 extension is correctly detected."""
-    with mock.patch("eagle.tools.data.open_anemoi_grib_dataset") as mock_grib:
-        mock_grib.return_value = xr.Dataset()
-        
-        result = data.open_anemoi_inference_dataset("test.grib2", model_type="lam")
-        
-        # Verify that open_anemoi_grib_dataset was called
-        mock_grib.assert_called_once()
-        assert mock_grib.call_args.kwargs["model_type"] == "lam"
+    mock_grib.assert_called_once()
+    assert mock_grib.call_args.args[0] == path
+    assert mock_grib.call_args.kwargs["model_type"] == model_type
+    assert result is mock_dataset
 
 
 def test_open_anemoi_inference_dataset_unsupported_format_raises_error():
@@ -317,21 +310,6 @@ def test_open_anemoi_inference_dataset_unsupported_format_hdf5_raises_error():
     """Test that HDF5 format raises ValueError."""
     with pytest.raises(ValueError, match="Unsupported file format"):
         data.open_anemoi_inference_dataset("test.h5", model_type="global")
-
-
-def test_open_anemoi_inference_dataset_path_with_trailing_slash():
-    """Test that path with trailing slash is handled correctly."""
-    with mock.patch("xarray.open_zarr") as mock_open:
-        mock_open.return_value = xr.Dataset({"data": xr.DataArray(np.zeros((1, 1, 1)), dims=("time", "level", "cell"))})
-        
-        try:
-            data.open_anemoi_inference_dataset("test.zarr/", model_type="global")
-        except (ValueError, NotImplementedError):
-            # Expected if the mock data isn't complete
-            pass
-        
-        # Verify that xr.open_zarr was called with correct path
-        mock_open.assert_called_once()
 
 
 def test_open_anemoi_inference_dataset_global(write_inference):

@@ -66,7 +66,7 @@ def main(config):
         )
 
     dates = pd.date_range(config["start_date"], config["end_date"], freq=config["freq"])
-    members = config.get("members", None) or [None]
+    members = config.get("n_members", None) or [None]
     members = range(members) if isinstance(members, int) else members
     jobs = [(d, m) for d in dates for m in members]
     n_dates = len(jobs)

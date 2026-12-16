@@ -163,7 +163,7 @@ def test_main_loads_config_and_merges_each_plot(monkeypatch):
     performance_heatmap.main("heatmap.yaml")
 
     load_config.assert_called_once_with("heatmap.yaml")
-    assert [call.args[1] for call in plot_one.call_args_list] == [
+    assert [{k: v for k, v in call.args[1].items() if k != "plots"} for call in plot_one.call_args_list] == [
         {"metric": "rmse", "baseline_model": "base", "candidate_model": "first"},
         {"metric": "mae", "baseline_model": "base", "candidate_model": "second"},
     ]

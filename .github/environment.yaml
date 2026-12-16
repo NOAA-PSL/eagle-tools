@@ -29,4 +29,5 @@ dependencies:
       - ufs2arco>=0.17.2
       - anemoi-datasets
       - anemoi-inference
+      - anemoi-training<0.10  # spectra.py; 0.10 moved equirectangular_projection
       - nnja-ai[complete]>=1.0.0

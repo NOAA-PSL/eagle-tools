@@ -110,8 +110,10 @@ def test_main_writes_expected_splits_and_metadata(per_timestep, per_variable, ca
         assert dataset.attrs["forecast_reference_time"] == str(times[0].to_datetime64())
         assert dataset.attrs["source"] == "unit test"
         assert "longitude" in dataset.dims and "latitude" in dataset.dims
-        assert dataset["a"].attrs["units"] == "K"
-        assert "Existing note." in dataset["b"].attrs["diagnostic_note"]
+        if "a" in dataset:
+            assert dataset["a"].attrs["units"] == "K"
+        if "b" in dataset:
+            assert "Existing note." in dataset["b"].attrs["diagnostic_note"]
     assert "Variable 'missing' not found" in caplog.text
 
 

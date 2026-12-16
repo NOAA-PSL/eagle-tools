@@ -271,7 +271,7 @@ def test_write_diff_region_expands_t0_and_writes_one_region(monkeypatch, tmp_pat
         written["dataset"]["t0"].values,
         np.array(["2024-02-03T06"], dtype="datetime64[ns]"),
     )
-    np.testing.assert_array_equal(written["dataset"]["temperature"], dataset["temperature"])
+    np.testing.assert_array_equal(written["dataset"]["temperature"].isel(t0=0), dataset["temperature"])
     assert all("t0" in written["dataset"][coord].dims for coord in written["dataset"].coords)
 
 

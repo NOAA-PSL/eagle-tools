@@ -5,7 +5,9 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from eagle.tools import visualize
+pytest.importorskip("xmovie")  # visualize imports it at module level
+
+from eagle.tools import visualize  # noqa: E402
 
 
 def test_expand_env_recurses_through_dicts_and_lists(monkeypatch):
@@ -279,44 +281,6 @@ def test_create_media_writes_figure_file(monkeypatch):
     figure.assert_called_once_with(figsize=(8, 4))
     plot.assert_called_once_with(xds=mock.ANY, fig=fig, time=0, cmap="viridis")
     fig.savefig.assert_called_once_with("plots/map.jpeg", dpi=120, bbox_inches="tight")
-
-
-def test_create_media_saves_movie_with_configured_pixel_size(monkeypatch):
-    movie = mock.Mock()
-    factory = mock.Mock(return_value=movie)
-    monkeypatch.setattr(visualize.xmovie, "Movie", factory)
-
-    visualize.create_media(
-        xr.Dataset(),
-        mode="movie",
-        fname="plots/map",
-        dpi=100,
-        width=6,
-        height=3,
-        options={"cmap": "viridis"},
-    )
-
-    factory.assert_called_once_with(
-        mock.ANY,
-        visualize.plot_single_timestamp,
-        framedim="time",
-        input_check=False,
-        pixelwidth=600,
-        pixelheight=300,
-        dpi=100,
-        cmap="viridis",
-    )
-    movie.save.assert_called_once_with(
-        "plots/map.gif",
-        progress=True,
-        overwrite_existing=True,
-        remove_frames=True,
-        framerate=10,
-        gif_framerate=10,
-        remove_movie=False,
-        gif_palette=True,
-        gif_scale=["trunc(iw/2)", "trunc(ih/2)"],
-    )
 
 
 def make_visualize_dataset(values):

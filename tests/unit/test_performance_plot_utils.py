@@ -219,7 +219,6 @@ def test_variable_and_dimension_normalization():
         {},
     )
 
-    assert normalized is not None
     assert normalized["fhr"].values.tolist() == [6, 12]
     assert no_fhr is None
     assert level_name == "level"
@@ -245,9 +244,7 @@ def test_region_and_level_selection_normalizes_aliases_and_selects_requested_lev
     missing_level = plot_utils.select_level(selected_region, {}, [250])
     surface_level = plot_utils.select_level(selected_region, {}, None)
 
-    assert selected_region is not None
     assert selected_region.dims == ("pressure_level", "fhr")
-    assert selected_level is not None
     assert selected_level.dims == ("fhr",)
     assert selected_level["level"].item() == 500
     assert missing_level is None
@@ -358,7 +355,6 @@ def test_load_metric_array_normalizes_and_selects_dataset_values(monkeypatch, tm
         [6, 24],
     )
 
-    assert result is not None
     assert result.dims == ("fhr",)
     assert result["fhr"].values.tolist() == [6, 24]
     np.testing.assert_array_equal(result.values, values[[0, 2], 0, 0])
@@ -470,8 +466,8 @@ def test_matched_response_values_aligns_models_and_requires_all_models(monkeypat
         [6, 12, 24],
     )
 
-    np.testing.assert_array_equal(matched["first"], [1.0, 3.0])
-    np.testing.assert_array_equal(matched["second"], [4.0, 6.0])
+    np.testing.assert_array_equal(matched["first"], [1.0, np.nan, 3.0])
+    np.testing.assert_array_equal(matched["second"], [4.0, np.nan, 6.0])
     assert plot_utils.matched_response_values(
         {}, ["first", "missing"], "rmse", "temperature", {"key": "global"}, None, [6]
     ) == {}

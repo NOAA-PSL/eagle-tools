@@ -1,286 +1,94 @@
-"""
-Unit tests for the nested module.
-
-Tests for functions that handle nested model datasets: regridding,
-reconstruction, and LAM handling.
-"""
-
-import logging
-import os
 from unittest import mock
 
 import numpy as np
-import pandas as pd
 import pytest
 import xarray as xr
 
 from eagle.tools import nested
-from synthetic import CELL_LAT, CELL_LON, DATES, LAT, LON, N_CELL, VARIABLES, make_cell_ds, truth_at
+
+from synthetic import LAT, LON
 
 
-# --- _rename ---
+@pytest.mark.parametrize("names", [("latitude", "longitude"), ("latitude",), ()])
+def test_rename_shortens_present_coordinate_names(names):
+    xds = xr.Dataset({name: ("x", [1.0]) for name in names} | {"t2m": ("x", [2.0])})
+
+    result = nested._rename(xds)
+
+    assert set(result) == {name[:3] for name in names} | {"t2m"}
 
 
-class TestRename:
-    """Tests for _rename function."""
+@pytest.mark.parametrize(("n_x", "n_y", "x", "y"), [(25, 10, [0, 10, 20, 24], [0, 9]), (11, 1, [0, 10], [0])])
+def test_get_nested_plot_box_takes_every_10th_index_plus_last(n_x, n_y, x, y):
+    n_lam = n_x * n_y
+    lon = np.arange(n_lam + 3, dtype=float)
+    xds = xr.Dataset(
+        {"t2m": ("cell", np.zeros(n_lam + 3))},
+        coords={"latitude": ("cell", -lon), "longitude": ("cell", lon)},
+    )
 
-    def test_rename_latitude_to_lat(self):
-        """Test that 'latitude' is renamed to 'lat'."""
-        xds = xr.Dataset({"latitude": ("x", np.array([1.0, 2.0]))})
-        
-        result = nested._rename(xds)
-        
-        assert "lat" in result
-        assert "latitude" not in result
-        np.testing.assert_array_equal(result["lat"].values, [1.0, 2.0])
+    box = nested.get_nested_plot_box(xds, n_lam, {"n_x": n_x, "n_y": n_y})
 
-    def test_rename_longitude_to_lon(self):
-        """Test that 'longitude' is renamed to 'lon'."""
-        xds = xr.Dataset({"longitude": ("x", np.array([10.0, 20.0]))})
-        
-        result = nested._rename(xds)
-        
-        assert "lon" in result
-        assert "longitude" not in result
-        np.testing.assert_array_equal(result["lon"].values, [10.0, 20.0])
-
-    def test_rename_both_coordinates(self):
-        """Test that both latitude and longitude are renamed."""
-        xds = xr.Dataset({
-            "latitude": ("x", np.array([1.0, 2.0])),
-            "longitude": ("x", np.array([10.0, 20.0])),
-        })
-        
-        result = nested._rename(xds)
-        
-        assert "lat" in result
-        assert "lon" in result
-        assert "latitude" not in result
-        assert "longitude" not in result
-
-    def test_rename_missing_latitude_does_not_error(self):
-        """Test that missing 'latitude' does not cause an error."""
-        xds = xr.Dataset({"longitude": ("x", np.array([10.0, 20.0]))})
-        
-        result = nested._rename(xds)
-        
-        assert "lon" in result
-        assert "longitude" not in result
-
-    def test_rename_missing_longitude_does_not_error(self):
-        """Test that missing 'longitude' does not cause an error."""
-        xds = xr.Dataset({"latitude": ("x", np.array([1.0, 2.0]))})
-        
-        result = nested._rename(xds)
-        
-        assert "lat" in result
-        assert "latitude" not in result
-
-    def test_rename_preserves_other_variables(self):
-        """Test that other variables are preserved during rename."""
-        xds = xr.Dataset({
-            "latitude": ("x", np.array([1.0, 2.0])),
-            "data": ("x", np.array([100.0, 200.0])),
-        })
-        
-        result = nested._rename(xds)
-        
-        assert "data" in result
-        np.testing.assert_array_equal(result["data"].values, [100.0, 200.0])
-
-    def test_rename_idempotent(self):
-        """Test that _rename is idempotent (calling twice doesn't change result)."""
-        xds = xr.Dataset({
-            "latitude": ("x", np.array([1.0, 2.0])),
-            "longitude": ("x", np.array([10.0, 20.0])),
-        })
-        
-        renamed_once = nested._rename(xds)
-        renamed_twice = nested._rename(renamed_once)
-        
-        # Should be identical
-        assert "lat" in renamed_twice
-        assert "lon" in renamed_twice
-        assert "latitude" not in renamed_twice
-        assert "longitude" not in renamed_twice
+    np.testing.assert_array_equal(box["x"], x)
+    np.testing.assert_array_equal(box["y"], y)
+    np.testing.assert_array_equal(box["longitude"], lon[:n_lam].reshape(n_y, n_x))
+    np.testing.assert_array_equal(box["latitude"], -box["longitude"])
 
 
-# --- get_nested_plot_box ---
+@pytest.mark.parametrize("as_coord", [False, True])
+def test_prepare_regrid_target_mask_uses_existing_mask(tmp_path, as_coord):
+    mask = (("lat", "lon"), np.eye(4))
+    tds = xr.Dataset(coords={"lat": LAT, "lon": LON})
+    tds = tds.assign_coords(mask=mask) if as_coord else tds.assign(mask=mask)
+    tds.to_netcdf(tmp_path / "target.nc")
+
+    path, result = nested.prepare_regrid_target_mask({}, {"target_grid_path": str(tmp_path / "target.nc")})
+
+    assert path == str(tmp_path / "target.nc")
+    np.testing.assert_array_equal(result, np.eye(4))
 
 
-class TestGetNestedPlotBox:
-    """Tests for get_nested_plot_box function."""
+def test_prepare_regrid_target_mask_computes_and_stores_missing_mask(tmp_path, monkeypatch):
+    monkeypatch.setenv("GRIDS", str(tmp_path))
+    xr.Dataset(coords={"latitude": LAT, "longitude": LON}).to_netcdf(tmp_path / "target.nc")
+    global_mask = np.arange(16) % 3 == 0
+    ads = mock.Mock(global_mask=global_mask)
 
-    @pytest.fixture
-    def sample_dataset(self):
-        """Create a sample nested dataset with coordinate variables."""
-        n_cell = 32
-        lat = np.linspace(90, -90, n_cell)
-        lon = np.linspace(0, 360, n_cell, endpoint=False)
-        
-        xds = xr.Dataset({
-            "t2m": (("time", "cell"), np.random.randn(3, n_cell)),
+    with mock.patch.object(nested.anemoi.datasets, "open_dataset", return_value=ads) as open_dataset:
+        path, mask = nested.prepare_regrid_target_mask({"dataset": "x.zarr"}, {"target_grid_path": "$GRIDS/target.nc"})
+
+    open_dataset.assert_called_once_with(dataset="x.zarr")
+    assert path == str(tmp_path / "target_with_mask.nc")
+    expected = np.where(global_mask, 0, 1).reshape(4, 4)
+    np.testing.assert_array_equal(mask, expected)
+    np.testing.assert_array_equal(xr.open_dataset(path)["mask"], expected)
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"regridder_kwargs": {}}, {"regridder_kwargs": {"method": "bilinear"}}])
+def test_regrid_nested_to_latlon_requires_conservative_normed(kwargs):
+    with pytest.raises(AssertionError):
+        nested.regrid_nested_to_latlon(xr.Dataset(), 0, {}, kwargs)
+
+
+def test_reconstruct_nested_dataset_puts_lam_cells_before_global_cutout(tmp_path):
+    global_ds = xr.Dataset(
+        {"t2m": (("latitude", "longitude"), [[0.0, 1.0], [2.0, 3.0]])},
+        coords={"latitude": [10.0, 0.0], "longitude": [0.0, 10.0], "nest_mask": (("latitude", "longitude"), [[1, 0], [0, 0]])},
+    )
+    lam_ds = xr.Dataset(
+        {"t2m": (("y", "x"), [[10.0, 11.0], [12.0, 13.0]])},
+        coords={
+            "y": [0, 1],
+            "x": [0, 1],
+            "latitude": (("y", "x"), [[10.0, 10.0], [5.0, 5.0]]),
+            "longitude": (("y", "x"), [[0.0, 5.0], [0.0, 5.0]]),
         },
-        coords={
-            "time": DATES[:3],
-            "cell": np.arange(n_cell),
-            "latitude": ("cell", lat),
-            "longitude": ("cell", lon),
-        })
-        return xds
+    )
+    global_ds.to_netcdf(tmp_path / "global.nc")
 
-    def test_get_nested_plot_box_selects_lam_portion(self, sample_dataset):
-        """Test that LAM portion is correctly selected."""
-        lam_index = 16  # 16 cells
-        lcc_info = {"n_x": 4, "n_y": 4}
-        
-        result = nested.get_nested_plot_box(sample_dataset, lam_index, lcc_info)
-        
-        assert "x" in result
-        assert "y" in result
-        assert "longitude" in result
-        assert "latitude" in result
+    result = nested.reconstruct_nested_dataset(str(tmp_path / "global.nc"), lam_ds)
 
-    def test_get_nested_plot_box_includes_every_10th_index(self, sample_dataset):
-        """Test that every 10th index is included in the box."""
-        lam_index = 16
-        lcc_info = {"n_x": 4, "n_y": 4}  # 16 cells
-        
-        result = nested.get_nested_plot_box(sample_dataset, lam_index, lcc_info)
-        
-        # Verify x and y contain expected indices
-        assert len(result["x"]) > 0
-        assert len(result["y"]) > 0
-        assert result["x"][0] == 0  # First index
-        assert result["x"][-1] == lcc_info["n_x"] - 1  # Last x index
-
-    def test_get_nested_plot_box_returns_coordinates(self, sample_dataset):
-        """Test that coordinates are returned in the box."""
-        lam_index = 16
-        lcc_info = {"n_x": 4, "n_y": 4}
-        
-        result = nested.get_nested_plot_box(sample_dataset, lam_index, lcc_info)
-        
-        assert isinstance(result["longitude"], np.ndarray)
-        assert isinstance(result["latitude"], np.ndarray)
-        # After reshape_cell_to_xy, coordinates are 2D arrays
-        assert result["longitude"].ndim == 2
-        assert result["latitude"].ndim == 2
-        assert result["longitude"].shape == (lcc_info["n_y"], lcc_info["n_x"])
-
-    def test_get_nested_plot_box_includes_last_index(self, sample_dataset):
-        """Test that the last index is always included."""
-        lam_index = 16
-        lcc_info = {"n_x": 4, "n_y": 4}
-        
-        result = nested.get_nested_plot_box(sample_dataset, lam_index, lcc_info)
-        
-        # Last index in y dimension should be included
-        assert result["y"][-1] == lcc_info["n_y"] - 1
-
-
-# --- prepare_regrid_target_mask ---
-
-
-class TestPrepareRegridTargetMask:
-    """Tests for prepare_regrid_target_mask function."""
-
-    def test_prepare_regrid_target_mask_finds_existing_mask(self, tmp_path):
-        """Test that existing mask is found."""
-        # Create a target dataset with mask
-        target_path = tmp_path / "target.nc"
-        target_ds = xr.Dataset({
-            "mask": (("lat", "lon"), np.ones((4, 4))),
-        },
-        coords={
-            "lat": LAT,
-            "lon": LON,
-        })
-        target_ds.to_netcdf(target_path)
-        
-        anemoi_kwargs = {"path": "dummy.zarr"}
-        regrid_kwargs = {"target_grid_path": str(target_path)}
-        
-        result_path, mask = nested.prepare_regrid_target_mask(anemoi_kwargs, regrid_kwargs)
-        
-        assert result_path == str(target_path)
-        assert mask is not None
-        assert mask.dims == ("lat", "lon")
-
-    def test_prepare_regrid_target_mask_finds_mask_in_coords(self, tmp_path):
-        """Test that mask in coordinates is recognized."""
-        target_path = tmp_path / "target.nc"
-        target_ds = xr.Dataset(
-        {},
-        coords={
-            "lat": LAT,
-            "lon": LON,
-            "mask": (("lat", "lon"), np.ones((4, 4))),
-        })
-        target_ds.to_netcdf(target_path)
-        
-        anemoi_kwargs = {"path": "dummy.zarr"}
-        regrid_kwargs = {"target_grid_path": str(target_path)}
-        
-        result_path, mask = nested.prepare_regrid_target_mask(anemoi_kwargs, regrid_kwargs)
-        
-        assert result_path == str(target_path)
-        assert mask is not None
-
-
-# --- regrid_nested_to_latlon ---
-
-
-class TestRegridNestedToLatlon:
-    """Tests for regrid_nested_to_latlon function."""
-
-    def test_regrid_nested_to_latlon_validates_regridder_kwargs(self):
-        """Test that regridder_kwargs validation works."""
-        xds = make_cell_ds()
-        lcc_info = {"n_x": 4, "n_y": 4}
-        regrid_kwargs = {}  # Missing required keys
-        
-        with pytest.raises(AssertionError):
-            nested.regrid_nested_to_latlon(xds, lam_index=10, lcc_info=lcc_info, 
-                                          horizontal_regrid_kwargs=regrid_kwargs)
-
-    def test_regrid_nested_to_latlon_validates_method(self):
-        """Test that method validation requires conservative_normed."""
-        xds = make_cell_ds()
-        lcc_info = {"n_x": 4, "n_y": 4}
-        regrid_kwargs = {
-            "regridder_kwargs": {"method": "bilinear"}  # Wrong method
-        }
-        
-        with pytest.raises(AssertionError):
-            nested.regrid_nested_to_latlon(xds, lam_index=10, lcc_info=lcc_info, 
-                                          horizontal_regrid_kwargs=regrid_kwargs)
-
-
-# --- Integration Tests ---
-
-
-class TestNestedIntegration:
-    """Integration tests for nested module functions."""
-
-    def test_rename_then_reshape_pipeline(self):
-        """Test that _rename works in a typical pipeline."""
-        lat_values = LAT[:4]
-        lon_values = LON[:4]
-        xds = xr.Dataset({
-            "t2m": (("time", "cell"), np.random.randn(2, 4)),
-        },
-        coords={
-            "time": DATES[:2],
-            "cell": np.arange(4),
-            "latitude": ("cell", lat_values),
-            "longitude": ("cell", lon_values),
-        })
-        
-        renamed = nested._rename(xds)
-        
-        assert "lat" in renamed.coords
-        assert "lon" in renamed.coords
-        assert "latitude" not in renamed.coords
-        assert "longitude" not in renamed.coords
-        assert "t2m" in renamed.data_vars
+    assert result.attrs["lam_index"] == 4
+    np.testing.assert_array_equal(result["t2m"], [10.0, 11.0, 12.0, 13.0, 1.0, 2.0, 3.0])
+    np.testing.assert_array_equal(result["latitude"], [10.0, 10.0, 5.0, 5.0, 10.0, 0.0, 0.0])
+    assert "nest_mask" not in result.coords

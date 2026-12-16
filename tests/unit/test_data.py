@@ -252,64 +252,33 @@ def test_open_anemoi_dataset(member):
 # --- open_anemoi_inference_dataset ------------------------------------------------
 
 
-def test_open_anemoi_inference_dataset_format_detection_netcdf(write_inference):
-    """Test that netcdf format is correctly detected from .nc extension."""
-    path = write_inference(DATES[0], lead_time=12)
-
-    result = data.open_anemoi_inference_dataset(path, model_type="global", load=True)
-
-    expected = truth_at(DATES[0], 12)
-    assert set(result) == {"t", "t2m"}
-    assert result["t"].dims == ("time", "level", "cell")
-    np.testing.assert_array_equal(result["t2m"], expected["t2m"])
-    np.testing.assert_array_equal(result["t"].sel(level=500), expected["t_500"])
-
-
 @pytest.mark.parametrize("path", ["test.zarr", "test.zarr/"])
-def test_open_anemoi_inference_dataset_format_detection_zarr(path):
-    """Test that zarr format is correctly detected from .zarr extension."""
-    mock_dataset = xr.Dataset()
+def test_open_anemoi_inference_dataset_opens_zarr(path):
+    raw = xr.Dataset()
     with (
-        mock.patch("xarray.open_zarr", return_value=mock_dataset) as mock_open_zarr,
-        mock.patch("xarray.open_dataset") as mock_open_dataset,
+        mock.patch("xarray.open_zarr", return_value=raw) as open_zarr,
         mock.patch.object(data, "convert_anemoi_inference_dataset", return_value=make_cell_ds()) as convert,
     ):
-        result = data.open_anemoi_inference_dataset(path, model_type="global")
+        data.open_anemoi_inference_dataset(path, model_type="global")
 
-    mock_open_zarr.assert_called_once_with(path, chunks="auto")
-    mock_open_dataset.assert_not_called()
-    convert.assert_called_once_with(mock_dataset)
-    assert set(result) == {"t2m"}
+    open_zarr.assert_called_once_with(path, chunks="auto")
+    convert.assert_called_once_with(raw)
 
 
-@pytest.mark.parametrize(
-    ("path", "model_type"),
-    [("test.grib", "global"), ("test.grib2", "lam")],
-)
-def test_open_anemoi_inference_dataset_format_detection_grib(path, model_type):
-    """Test that GRIB formats are correctly detected from their extensions."""
-    mock_dataset = xr.Dataset()
-    with mock.patch(
-        "eagle.tools.data.open_anemoi_grib_dataset", return_value=mock_dataset
-    ) as mock_grib:
-        result = data.open_anemoi_inference_dataset(path, model_type=model_type)
+@pytest.mark.parametrize("path", ["test.grib", "test.grib2"])
+def test_open_anemoi_inference_dataset_delegates_grib(path):
+    with mock.patch.object(data, "open_anemoi_grib_dataset") as open_grib:
+        result = data.open_anemoi_inference_dataset(path, model_type="lam")
 
-    mock_grib.assert_called_once()
-    assert mock_grib.call_args.args[0] == path
-    assert mock_grib.call_args.kwargs["model_type"] == model_type
-    assert result is mock_dataset
+    assert result is open_grib.return_value
+    assert open_grib.call_args.args[0] == path
+    assert open_grib.call_args.kwargs["model_type"] == "lam"
 
 
-def test_open_anemoi_inference_dataset_unsupported_format_raises_error():
-    """Test that unsupported file format raises ValueError."""
+@pytest.mark.parametrize("path", ["test.txt", "test.h5"])
+def test_open_anemoi_inference_dataset_rejects_unknown_format(path):
     with pytest.raises(ValueError, match="Unsupported file format"):
-        data.open_anemoi_inference_dataset("test.txt", model_type="global")
-
-
-def test_open_anemoi_inference_dataset_unsupported_format_hdf5_raises_error():
-    """Test that HDF5 format raises ValueError."""
-    with pytest.raises(ValueError, match="Unsupported file format"):
-        data.open_anemoi_inference_dataset("test.h5", model_type="global")
+        data.open_anemoi_inference_dataset(path, model_type="global")
 
 
 def test_open_anemoi_inference_dataset_global(write_inference):

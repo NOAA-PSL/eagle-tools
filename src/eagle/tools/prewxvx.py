@@ -66,7 +66,10 @@ def main(config):
         )
 
     dates = pd.date_range(config["start_date"], config["end_date"], freq=config["freq"])
-    n_dates = len(dates)
+    members = config.get("members", None) or [None]
+    members = range(members) if isinstance(members, int) else members
+    jobs = [(d, m) for d in dates for m in members]
+    n_dates = len(jobs)
     n_batches = int(np.ceil(n_dates / topo.size))
     for batch_idx in range(n_batches):
 
@@ -75,7 +78,7 @@ def main(config):
             break # Last batch situation
 
         try:
-            t0 = dates[date_idx]
+            t0, member = jobs[date_idx]
         except:
             logger.error(f"Error getting this date: {date_idx} / {n_dates}")
             raise
@@ -84,8 +87,9 @@ def main(config):
         logger.info(f"Processing {st0}")
 
         ext = FORMAT_EXTENSIONS[format]
-        path_in = f"{forecast_path}/{st0}.{lead_time}h.{ext}"
-        path_out = f"{output_path}/{model_type}.{st0}.{lead_time}h"
+        msuffix = f".member{int(member):03d}" if member is not None else ""
+        path_in = f"{forecast_path}/{st0}.{lead_time}h{msuffix}.{ext}"
+        path_out = f"{output_path}/{model_type}.{st0}.{lead_time}h{msuffix}"
         
         logger.info(f"Opening {path_in}")
         if from_anemoi:

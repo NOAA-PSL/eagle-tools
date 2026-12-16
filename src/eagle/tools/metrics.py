@@ -378,8 +378,7 @@ def main(config):
             suffix = "" if rn == "global" else f".{rn}"
             for name in metric_names:
                 c = containers[rn][name]
-                if config["use_mpi"]:
-                    c = [xds for sublist in c for xds in sublist]
+                c = [xds for item in c for xds in (item if isinstance(item, (list, tuple)) else [item])]
                 c = sorted(c, key=lambda xds: xds.coords["t0"])
                 c = xr.concat(c, dim="t0")
                 fname = f"{config['output_path']}/{name}.{model_type}{suffix}.nc"

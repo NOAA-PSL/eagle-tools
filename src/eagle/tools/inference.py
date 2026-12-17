@@ -45,11 +45,24 @@ def create_anemoi_config(
     date_str = init_date.strftime("%Y-%m-%dT%H")
 
     lead_time = main_config.get("lead_time")
+    dataset = main_config["input_dataset_kwargs"]
+
+    use_ic_members = member is not None and main_config.get("members_from_dataset", True)
+    if use_ic_members and isinstance(dataset, dict) and "cutout" in dataset and main_config.get("n_members", 1) > 1:
+        # a single-entry LAM ensemble is repeated once per global member
+        dataset = {**dataset, "cutout": [
+            {**c, "ensemble": c["ensemble"] * main_config.get("n_members", 1)}
+            if isinstance(c, dict) and len(c.get("ensemble", [])) == 1 else c
+            for c in dataset["cutout"]
+        ]}
+    if use_ic_members:
+        # select 0-based ensemble member (works for a global path/dict or a nested cutout spec)
+        dataset = {**(dataset if isinstance(dataset, dict) else {"dataset": dataset}), "member": member}
     config = {
         "checkpoint": main_config["checkpoint_path"],
         "date": date_str,
         "lead_time": lead_time,
-        "input": {"dataset": main_config["input_dataset_kwargs"]},
+        "input": {"dataset": dataset},
         "runner": main_config.get("runner", "default"),
         "device": main_config.get("device", "cuda"),  # to allow switching between CPU/GPU inference
         "precision": main_config.get("precision", None),

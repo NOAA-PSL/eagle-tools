@@ -53,7 +53,8 @@ evaluation = [
     "scipy",
     "anemoi-datasets",
     "ufs2arco>=0.17.2",
-    "anemoi-training",  # spectra.py
+    "anemoi-training<0.10",  # spectra.py; 0.10 moved equirectangular_projection
+    "anemoi-models==0.12.1",  # matches anemoi-training 0.9.x; newer releases drop APIs it imports
     "nnja-ai[complete]>=1.0.0"
 ]
 

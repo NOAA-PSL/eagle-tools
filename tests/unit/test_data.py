@@ -252,6 +252,35 @@ def test_open_anemoi_dataset(member):
 # --- open_anemoi_inference_dataset ------------------------------------------------
 
 
+@pytest.mark.parametrize("path", ["test.zarr", "test.zarr/"])
+def test_open_anemoi_inference_dataset_opens_zarr(path):
+    raw = xr.Dataset()
+    with (
+        mock.patch("xarray.open_zarr", return_value=raw) as open_zarr,
+        mock.patch.object(data, "convert_anemoi_inference_dataset", return_value=make_cell_ds()) as convert,
+    ):
+        data.open_anemoi_inference_dataset(path, model_type="global")
+
+    open_zarr.assert_called_once_with(path, chunks="auto")
+    convert.assert_called_once_with(raw)
+
+
+@pytest.mark.parametrize("path", ["test.grib", "test.grib2"])
+def test_open_anemoi_inference_dataset_delegates_grib(path):
+    with mock.patch.object(data, "open_anemoi_grib_dataset") as open_grib:
+        result = data.open_anemoi_inference_dataset(path, model_type="lam")
+
+    assert result is open_grib.return_value
+    assert open_grib.call_args.args[0] == path
+    assert open_grib.call_args.kwargs["model_type"] == "lam"
+
+
+@pytest.mark.parametrize("path", ["test.txt", "test.h5"])
+def test_open_anemoi_inference_dataset_rejects_unknown_format(path):
+    with pytest.raises(ValueError, match="Unsupported file format"):
+        data.open_anemoi_inference_dataset(path, model_type="global")
+
+
 def test_open_anemoi_inference_dataset_global(write_inference):
     path = write_inference(DATES[0], lead_time=12)
 
